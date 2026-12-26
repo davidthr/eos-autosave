@@ -42,6 +42,11 @@ if [[ ! -f /etc/nginx/eos.crt ]]; then
   openssl req -x509 -newkey rsa:3072 -nodes -days 365 -subj /CN=eos-autosave \
     -addext "subjectAltName=IP:$ip" -keyout /etc/nginx/eos.key -out /etc/nginx/eos.crt
 fi
+# Debian enables its welcome page as the default listener on port 80.
+default=/etc/nginx/sites-enabled/default
+if [[ -L $default && $(readlink -f "$default") == /etc/nginx/sites-available/default ]]; then
+  unlink "$default"
+fi
 install -m 644 deploy/eos.conf /etc/nginx/conf.d/eos.conf
 nginx -t
 install -m 644 deploy/eos-updater.service /etc/systemd/system/eos-updater.service
@@ -50,5 +55,7 @@ systemctl enable eos-server eos-relay nginx
 systemctl restart eos-server eos-relay nginx
 systemctl enable --now eos-updater
 curl --retry 8 --retry-connrefused -fsS http://127.0.0.1:8787/boards -o /dev/null
+redirect=$(curl -fsS -o /dev/null -w '%{http_code} %{redirect_url}' 'http://127.0.0.1/boards?test=1')
+[[ $redirect == '308 https://127.0.0.1/boards?test=1' ]] || { echo "HTTP redirect check failed"; exit 1; }
 echo "https://$ip/ (admin)"
 openssl x509 -in /etc/nginx/eos.crt -noout -fingerprint -sha256
