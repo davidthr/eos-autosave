@@ -78,3 +78,9 @@ pct exec 104 -- /usr/local/bin/eos-pair
 ```
 
 Skipunin býr til nýjan tengilykil og ógildir eldri lykil. Sláðu IP-tölu, SHA-256 fingrafar án forskeytis og lykil inn í **Eos afrit → Tengja þjón** sem stjórnandi í Instilling yfir HTTPS. Ekki birta lykilinn í annálum eða á skjáskotum. Leyfðu Instilling að tengjast TCP 443 á Eos-gámnum. Notaðu fast IP-fang eða DHCP-festingu. Paraðu aftur eftir endurnýjun skilríkis. Lykillinn hefur stjórnunarréttindi að afritunarþjónustunni. Við afturköllun má keyra eos-pair og sleppa því að vista nýja lykilinn í Instilling.
+
+## Niðurhal í Instilling
+
+Frá Eos Autosave 0.4.0 styður /download/<id>?archive=all ZIP-streymi með öllum útgáfum eins borðs. Upprunaleg slóð er varðveitt undir möppu fyrir breytingartíma í nanósekúndum og stærð í bætum. ZIP krefst hvorki SMB-tengingar né tímabundins afrits á disknum.
+
+Þegar /run/<id> er kallað fær biðlarinn auðkenni afritunar. /boards sýnir stöðu síðustu handvirku beiðni í job. Við fullan árangur vísar job.file í nýjustu sýningarskrána á borðinu við þessa yfirferð. Ófullgerð afritun, villa eða tómt borð skilar engri skrá. Við endurræsingu glatast biðstaðan en varðveitt afrit haldast.

@@ -1,3 +1,6 @@
+import uuid
+import zipfile
+from flask import Response
 import json
 import urllib.request
 from datetime import datetime, timezone, timedelta
@@ -137,6 +140,7 @@ def deploy():
         return jsonify(target=pending if not busy else "",current=revision)
 
 
+jobs = {}
 bridge = {}
 last_packet = 0
 
@@ -188,6 +192,7 @@ def packet():
 def boards():
     rows = query("SELECT id,name,host,user,osc,alias,slots,state,started,success FROM boards ORDER BY id")
     for row in rows:
+        row["job"] = jobs.get(row["id"])
         row["slots"] = json.loads(row["slots"])
         row["next"] = next_run(row["slots"], max(time.time(), row["started"]+60)) if row["slots"] else None
     return jsonify(rows)
@@ -237,27 +242,91 @@ def run_now(bid):
         rows = query("SELECT state FROM boards WHERE id=?", (bid,))
         if not rows:
             abort(404)
-        if rows[0]["state"] == "busy" or updating():
+        if rows[0]["state"] == "busy" or updating() or jobs.get(bid,{}).get("state") == "queued":
             return "Afritun eða uppfærsla í gangi.",409
+        token = uuid.uuid4().hex
+        jobs[bid] = dict(token=token, state="queued")
         events.setdefault(bid,threading.Event()).set()
-    return jsonify(queued=True),202
+    return jsonify(queued=True, token=token),202
 
 
-@app.get("/versions/<int:bid>")
-def versions(bid):
+def is_show(path):
+    return Path(path).suffix.lower() in {".esf", ".esf2", ".esf3", ".esf3d"}
+
+
+def finish_job(bid, state, snapshot):
+    job = jobs.get(bid)
+    if not job or job["state"] != "queued":
+        return
+    result = dict(token=job["token"], state=state)
+    if state == "ok":
+        # Only files present on the console during this exact scan qualify.
+        candidates = [(mtime, str(path), size) for path, (size, mtime) in snapshot.items() if is_show(path)]
+        if candidates:
+            mtime, path, size = max(candidates)
+            result["file"] = dict(path=path, version=f"{mtime}-{size}")
+    jobs[bid] = result
+
+
+def inventory(bid):
     folder = base / str(bid)
     rows = []
     for marker in folder.rglob(".sha256sum"):
         version = marker.parent
         match = re.fullmatch(r"(\d+)-(\d+)",version.name)
-        if match and (version/"files"/version.parent.name).is_file():
+        file = version/"files"/version.parent.name
+        if match and file.is_file() and file.resolve().is_relative_to(folder.resolve()):
             rows.append(dict(path=str(version.parent.relative_to(folder)),version=version.name,
-                             modified=int(match[1])/1e9,size=int(match[2])))
-    return jsonify(sorted(rows,key=lambda r:r["modified"],reverse=True))
+                             modified=int(match[1])/1e9,size=int(match[2]),show=is_show(file)))
+    return sorted(rows,key=lambda r:(int(r["version"].split("-")[0]),r["path"]),reverse=True)
+
+
+@app.get("/versions/<int:bid>")
+def versions(bid):
+    return jsonify(inventory(bid))
+
+
+class ZipBuffer:
+    def __init__(self):
+        self.buffer = bytearray()
+
+    def write(self, data):
+        self.buffer.extend(data)
+        return len(data)
+
+    def flush(self):
+        pass
+
+    def take(self):
+        data = bytes(self.buffer)
+        self.buffer.clear()
+        return data
+
+
+def zip_stream(bid, entries):
+    sink = ZipBuffer()
+    with zipfile.ZipFile(sink, "w", allowZip64=True) as archive:
+        for entry in entries:
+            path = Path(entry["path"])
+            version = entry["version"]
+            source = base / str(bid) / path / version / "files" / path.name
+            with source.open("rb") as reader, archive.open(f"{version}/{path.as_posix()}", "w", force_zip64=True) as writer:
+                while chunk := reader.read(512 * 1024):
+                    writer.write(chunk)
+                    yield sink.take()
+    yield sink.take()
 
 
 @app.get("/download/<int:bid>")
 def download(bid):
+    if request.args.get("archive") == "all":
+        entries = inventory(bid)
+        if not entries:
+            abort(404)
+        return Response(zip_stream(bid,entries), mimetype="application/zip", headers={
+            "Content-Disposition": f'attachment; filename="Eos-{bid}.zip"',
+            "X-Accel-Buffering": "no",
+        })
     key = Path(request.args.get("path",""))
     version = request.args.get("version","")
     if not key.name or key.is_absolute() or ".." in key.parts or not re.fullmatch(r"\d+-\d+",version):
@@ -296,10 +365,10 @@ def worker(bid):
         with deploy_lock:
             paused = updating()
             if not paused:
-                events[bid].clear()
                 if not query("UPDATE boards SET started=?,state='busy' WHERE id=? AND slots=? RETURNING id",
                              (now,bid,board["slots"])):
                     continue
+                events[bid].clear()
         if paused:
             time.sleep(2)
             continue
@@ -320,9 +389,11 @@ def worker(bid):
             state = "error"
         finally:
             smbclient.reset_connection_cache(connection_cache=cache,fail_on_error=False)
-        events[bid].clear()
-        query("""UPDATE boards SET state=?,success=CASE WHEN ?='ok' THEN ? ELSE success END
-                 WHERE id=?""",(state,state,time.time(),bid))
+        with deploy_lock:
+            finish_job(bid, state, previous)
+            events[bid].clear()
+            query("""UPDATE boards SET state=?,success=CASE WHEN ?='ok' THEN ? ELSE success END
+                     WHERE id=?""",(state,state,time.time(),bid))
 
 
 def schedule():

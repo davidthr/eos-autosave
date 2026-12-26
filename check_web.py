@@ -83,3 +83,27 @@ s.events[1].clear()
 assert client.post('/run/1',headers=headers).status_code==202
 assert s.events[1].is_set()
 assert client.post('/run/999',headers=headers).status_code==404
+
+import io
+import zipfile
+from pathlib import Path
+job=s.jobs[1]['token']
+s.finish_job(1,'ok',{Path('Æfing.esf3d'):(3,123),Path('notes.pdf'):(9,456)})
+result=client.get('/boards').json[0]['job']
+assert result==dict(token=job,state='ok',file=dict(path='Æfing.esf3d',version='123-3'))
+assert client.post('/run/1',headers=headers).status_code==202
+assert client.post('/run/1',headers=headers).status_code==409
+s.finish_job(1,'partial',{Path('old.esf3d'):(3,123)})
+assert 'file' not in s.jobs[1]
+p=s.base/'1/test.esf3d/124-3'
+(p/'files').mkdir(parents=True)
+(p/'.sha256sum').touch()
+(p/'files/test.esf3d').write_bytes(b'def')
+r=client.get('/download/1?archive=all')
+assert r.mimetype=='application/zip'
+with zipfile.ZipFile(io.BytesIO(r.data)) as z:
+    assert z.read('123-3/test.esf3d')==b'abc'
+    assert z.read('124-3/test.esf3d')==b'def'
+assert client.get('/download/2?archive=all').status_code==404
+assert client.get('/versions/1').json[0]['version']=='124-3'
+print('ZIP and scan receipts OK')
