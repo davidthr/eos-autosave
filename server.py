@@ -231,6 +231,18 @@ def save():
     return "", 204
 
 
+@app.post("/run/<int:bid>")
+def run_now(bid):
+    with deploy_lock:
+        rows = query("SELECT state FROM boards WHERE id=?", (bid,))
+        if not rows:
+            abort(404)
+        if rows[0]["state"] == "busy" or updating():
+            return "Afritun eða uppfærsla í gangi.",409
+        events.setdefault(bid,threading.Event()).set()
+    return jsonify(queued=True),202
+
+
 @app.get("/versions/<int:bid>")
 def versions(bid):
     folder = base / str(bid)

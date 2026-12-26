@@ -78,3 +78,8 @@ assert agent()['target']==target
 assert not agent(True)['target']
 assert client.get('/version?status').json['failed']
 print("Update OK")
+assert client.post('/run/1').status_code==403
+s.events[1].clear()
+assert client.post('/run/1',headers=headers).status_code==202
+assert s.events[1].is_set()
+assert client.post('/run/999',headers=headers).status_code==404

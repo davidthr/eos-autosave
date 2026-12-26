@@ -12,9 +12,9 @@ less eos-install.sh
 bash eos-install.sh
 ```
 
-Til að velja önnur gildi má skipta síðustu skipuninni út fyrir `CTID=215 STORAGE=local-zfs TEMPLATES=local BRIDGE=vmbr1 DISK_GB=64 bash eos-install.sh`. Ef uppsetning stöðvast eftir stofnun gáms er hann áfram til. Athugaðu `pct list` áður en þú reynir aftur.
+Skriftan spyr um CT-númer, nafn, geymslur, disk, örgjörva, minni, swap, sjálfræsingu, netbrú, VLAN, eldvegg, IPv4, gátt, DNS og tímabelti. Staðfestu með j og veldu root-lykilorð og sérstakt admin-lykilorð fyrir vefinn. Gámurinn er áfram óforréttinda Debian 13. Til að forvelja önnur gildi má skipta síðustu skipuninni út fyrir `CTID=215 STORAGE=local-zfs TEMPLATES=local BRIDGE=vmbr1 DISK_GB=64 bash eos-install.sh`. Ef uppsetning stöðvast eftir stofnun gáms er hann áfram til. Athugaðu `pct list` áður en þú reynir aftur.
 
-Vistaðu lykilorðið sem birtist við fyrstu uppsetningu. Opnaðu HTTPS-slóðina sem prentast út, berðu SHA-256 fingrafar sjálfundirritaða skilríkisins saman við úttakið og skráðu þig inn sem **admin**. Festu IP-tölu gámsins í DHCP. Leyfðu TCP 443 frá stjórnendum og UDP 8790 frá Companion. Ekki beina þessum portum út á internetið. Þjónninn þarf TCP 445 að borðunum. Veldu einkanet fyrir eth0.
+Við nýja uppsetningu notarðu valið admin-lykilorð. Við viðgerð birtist sjálfvirkt lykilorð ef admin var óskráður. Opnaðu HTTPS-slóðina sem prentast út, berðu SHA-256 fingrafar sjálfundirritaða skilríkisins saman við úttakið og skráðu þig inn sem **admin**. Festu IP-tölu gámsins í DHCP. Leyfðu TCP 443 frá stjórnendum og UDP 8790 frá Companion. Ekki beina þessum portum út á internetið. Þjónninn þarf TCP 445 að borðunum. Veldu einkanet fyrir eth0.
 
 ### Ef uppsetning stöðvast áður en kóðinn er sóttur
 
@@ -68,3 +68,13 @@ Efst sést útgáfunúmer og Git-auðkenni keyrandi kóða. Samanburður við ma
 
 - Nýir Proxmox-gámar fá þjónustuna sjálfkrafa. Fyrir eldri gáma keyrirðu einu sinni `pct exec 215 -- /usr/local/bin/eos-update` með réttu númeri. Annáll með `journalctl -u eos-updater` inni í gáminum.
 - Á Mac með docker-compose og réttu Docker context keyrirðu `EOS_REVISION=$(git rev-parse HEAD) docker-compose up -d --build` úr hreinu Git-eintaki og síðan `python3 install-updater.py`. Uppfærsluþjónninn keyrir við innskráningu, byggir úr sérstöku Git-eintaki í ~/Library/Application Support/Eos Autosave/release og notar sömu gagnamöppur. Hann breytir hvorki vinnueintakinu né Mac-móttakaranum. Við breytingar á hjálparforritum skaltu sækja main og keyra viðeigandi uppsetningarskrift aftur. Annáll í ~/Library/Application Support/Eos Autosave/update.log.
+
+## Tengja Instilling
+
+Eos keyrir áfram sjálfstætt og bein innskráning með admin er áfram í boði. Eftir uppfærslu í 0.3.0 eða nýrra skaltu keyra í PVE Shell (skiptu 104 út fyrir rétt númer ef þarf).
+
+```bash
+pct exec 104 -- /usr/local/bin/eos-pair
+```
+
+Skipunin býr til nýjan tengilykil og ógildir eldri lykil. Sláðu IP-tölu, SHA-256 fingrafar án forskeytis og lykil inn í **Eos afrit → Tengja þjón** sem stjórnandi í Instilling yfir HTTPS. Ekki birta lykilinn í annálum eða á skjáskotum. Leyfðu Instilling að tengjast TCP 443 á Eos-gámnum. Notaðu fast IP-fang eða DHCP-festingu. Paraðu aftur eftir endurnýjun skilríkis. Lykillinn hefur stjórnunarréttindi að afritunarþjónustunni. Við afturköllun má keyra eos-pair og sleppa því að vista nýja lykilinn í Instilling.

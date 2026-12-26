@@ -15,6 +15,7 @@ step "3/6 Keyri próf"
 /opt/eos-venv/bin/python -B check_web.py
 step "4/6 Stilli þjónustur og HTTPS"
 install -m 755 deploy/update.sh /usr/local/bin/eos-update
+install -m 755 deploy/pair.sh /usr/local/bin/eos-pair
 for script in server relay; do
   cat > "/etc/systemd/system/eos-$script.service" <<UNIT
 [Unit]
