@@ -16,6 +16,10 @@ Til að velja önnur gildi má skipta síðustu skipuninni út fyrir `CTID=215 S
 
 Vistaðu lykilorðið sem birtist við fyrstu uppsetningu. Opnaðu HTTPS-slóðina sem prentast út, berðu SHA-256 fingrafar sjálfundirritaða skilríkisins saman við úttakið og skráðu þig inn sem **admin**. Festu IP-tölu gámsins í DHCP. Leyfðu TCP 443 frá stjórnendum og UDP 8790 frá Companion. Ekki beina þessum portum út á internetið. Þjónninn þarf TCP 445 að borðunum. Veldu einkanet fyrir eth0.
 
+### Ef uppsetning stöðvast áður en kóðinn er sóttur
+
+Fyrir sérstakan Debian-gám þar sem /opt/eos-autosave og eos-server vantar má nota `bash eos-install.sh --repair 104` með nýjustu útgáfu af proxmox.sh í PVE Shell. Staðfestu rétt CT-númer með `pct list`. Þetta setur upp pakka og breytir nginx í þeim gámi. Enginn nýr gámur er stofnaður. Ef Git-eintakið er þegar til skaltu nota uppfærsluskriftuna í staðinn.
+
 ### Uppfærsla
 
 Taktu öryggisafrit af gámnum fyrst. Keyrðu í Proxmox Shell þegar afritun er ekki í gangi. Skiptu 215 út fyrir númerið þitt.
