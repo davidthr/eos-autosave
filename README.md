@@ -21,10 +21,16 @@ Vistaðu lykilorðið sem birtist við fyrstu uppsetningu. Opnaðu HTTPS-slóði
 Taktu öryggisafrit af gámnum fyrst. Keyrðu í Proxmox Shell þegar afritun er ekki í gangi. Skiptu 215 út fyrir númerið þitt.
 
 ```bash
-pct exec 215 -- eos-update
+pct exec 215 -- /usr/local/bin/eos-update
 ```
 
-Skipunin sækir main með git pull --ff-only, setur upp háð, keyrir próf og endurræsir þjónusturnar. Kóði er í /opt/eos-autosave, gagnagrunnur í /data og skrár í /backups. Uppfærsla flytur engin gögn frá Mac. Stillingar og afrit eru utan Git. Uppfærslur eru handvirkar og keyra kóða úr repoinu sem root inni í gámnum. Skoðaðu breytingar fyrir uppfærslu.
+Ef gamla skipunin svarar ekki eða vantar skaltu keyra nýju uppfærsluskriftuna beint í PVE Shell. Hún notar núverandi gám og krefst þess að Git-eintakið sé í /opt/eos-autosave. Staðfestu númerið með `pct list`. Ekki keyra tvær uppfærslur samtímis.
+
+```bash
+curl -fSL https://raw.githubusercontent.com/davidthr/eos-autosave/main/deploy/update.sh -o eos-update.sh && bash eos-update.sh 215
+```
+
+Skipunin sækir main með git fetch og git merge --ff-only, setur upp háð, keyrir próf og endurræsir þjónusturnar. Kóði er í /opt/eos-autosave, gagnagrunnur í /data og skrár í /backups. Uppfærsla flytur engin gögn frá Mac. Stillingar og afrit eru utan Git. Uppfærslur eru handvirkar og keyra kóða úr repoinu sem root inni í gámnum. Skoðaðu breytingar fyrir uppfærslu.
 
 - Annáll með `pct exec 215 -- journalctl -u eos-server -u eos-relay -n 60`
 - Nýtt lykilorð með `pct exec 215 -- htpasswd -B /etc/nginx/eos.passwd admin`
@@ -56,5 +62,5 @@ Sjálfgefinn SMB-notandi er EOS. Lykilorð má vera autt. Við breytingar heldur
 
 Efst sést útgáfunúmer og Git-auðkenni keyrandi kóða. Samanburður við main á GitHub fer fram við opnun og á 15 mínútna fresti meðan síðan er opin. „Leita að uppfærslu“ endurnýjar samanburðinn (15 sekúndna lágmarksbil). Smelltu á GitHub til að skoða breytinguna. Taktu öryggisafrit áður en þú staðfestir **Uppfæra**. Þjónninn bíður eftir yfirstandandi afritun, en áætluð boð og OSC geta fallið niður við uppfærslu. Uppfærslan krefst trausts á kóðanum á main. Hún keyrir með root-réttindum í LXC eða Docker-aðgangi notandans á Mac. Engin sjálfvirk bakfærsla.
 
-- Nýir Proxmox-gámar fá þjónustuna sjálfkrafa. Fyrir eldri gáma keyrirðu einu sinni `pct exec 215 -- eos-update` með réttu númeri. Annáll með `journalctl -u eos-updater` inni í gáminum.
+- Nýir Proxmox-gámar fá þjónustuna sjálfkrafa. Fyrir eldri gáma keyrirðu einu sinni `pct exec 215 -- /usr/local/bin/eos-update` með réttu númeri. Annáll með `journalctl -u eos-updater` inni í gáminum.
 - Á Mac með docker-compose og réttu Docker context keyrirðu `EOS_REVISION=$(git rev-parse HEAD) docker-compose up -d --build` úr hreinu Git-eintaki og síðan `python3 install-updater.py`. Uppfærsluþjónninn keyrir við innskráningu, byggir úr sérstöku Git-eintaki í ~/Library/Application Support/Eos Autosave/release og notar sömu gagnamöppur. Hann breytir hvorki vinnueintakinu né Mac-móttakaranum. Við breytingar á hjálparforritum skaltu sækja main og keyra viðeigandi uppsetningarskrift aftur. Annáll í ~/Library/Application Support/Eos Autosave/update.log.
