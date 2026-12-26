@@ -109,7 +109,10 @@ async function refresh(){
  cards.innerHTML=boards.map(b=>`<article><div class=row><h2>${esc(b.name)}<small>${b.host}</small></h2><strong class="${b.state}">${({waiting:'Bíður',busy:'Afrita…',ok:'Afritun tókst',partial:'Hluti skráa mistókst',error:'Afritun mistókst'})[b.state]}</strong></div>
  <p>${b.slots.map(t=>days[Math.floor(t/1440)]+' '+clock(t)).join(' · ')||(b.osc?'Aðeins OSC':'Afritun óvirk')}</p>
  <div class=row><div>Síðast reynt<small>${date(b.started)}</small></div><div>Síðast tókst<small>${date(b.success)}</small></div><div>Næst<small>${date(b.next)}</small></div><code>${b.osc?'OSC /backup/'+esc(b.alias||b.id):'OSC óvirkt'}</code></div>
- <section class=row><button onclick="edit(${b.id})">Stillingar</button><button class=primary onclick="historyFor(${b.id})">Skrár og útgáfur →</button></section></article>`).join('')||'<article class=empty><h2>Engin ljósaborð skráð</h2><p>Bættu við fyrsta borðinu og veldu hvenær á að afrita ShowArchive.</p><button onclick="edit()">＋ Skrá fyrsta borð</button></article>'
+ <p>${esc(window.overview?.(b.care)||'')}</p>
+ <p class=error>${esc(b.care.alerts.join(' · '))}</p>
+ <code>Eos Send_String /autosave/${esc(b.alias||b.id)}=1</code>
+ <section class=row><button onclick="policyFor(${b.id})">Varðveisla og sjálfvirkni</button><button onclick="carePost(${b.id},{action:'verify'}).then(refresh)">Sannreyna</button><button onclick="edit(${b.id})">Stillingar</button><button class=primary onclick="historyFor(${b.id})">Skrár og útgáfur →</button></section></article>`).join('')||'<article class=empty><h2>Engin ljósaborð skráð</h2><p>Bættu við fyrsta borðinu og veldu hvenær á að afrita ShowArchive.</p><button onclick="edit()">＋ Skrá fyrsta borð</button></article>'
  }catch{cards.textContent='Næst ekki í þjóninn.'}
 }
 async function historyFor(id){
@@ -117,7 +120,7 @@ async function historyFor(id){
  try{rows=await(await fetch('/versions/'+id)).json();renderFiles()}catch{list.textContent='Villa við lestur.'}
 }
 function renderFiles(){
- list.innerHTML=rows.filter(r=>r.path.toLowerCase().includes(search.value.toLowerCase())).map(r=>`<div class="row file"><div>${esc(r.path)}<small>${date(r.modified)} · ${r.size.toLocaleString('is')} bæti</small></div><a href="/download/${selected}?${new URLSearchParams({path:r.path,version:r.version})}">Sækja ↓</a></div>`).join('')||'<p>Engar útgáfur fundust.</p>'
+ list.innerHTML=rows.filter(r=>r.path.toLowerCase().includes(search.value.toLowerCase())).map(r=>`<div class="row file"><div>${esc(r.path)}<small>${date(r.modified)} · ${r.size.toLocaleString('is')} bæti</small><small>${esc([r.label,r.note].filter(Boolean).join(' · '))}</small></div><button onclick="markFile(${rows.indexOf(r)})">Merkja</button><button onclick="pinFile(${rows.indexOf(r)})">${r.pinned?'Fjarlægja vernd':'Vernda'}</button><a href="/download/${selected}?${new URLSearchParams({path:r.path,version:r.version})}">Sækja ↓</a></div>`).join('')||'<p>Engar útgáfur fundust.</p>'
 }
 async function oscStatus(fill=false){
  try{
@@ -136,4 +139,29 @@ networkForm.onsubmit=async e=>{
 }
 oscStatus(true);setInterval(()=>oscStatus(),2500)
 refresh();setInterval(refresh,10000)
-</script></html>
+</script><dialog id="policy"><div class=row><h2>Varðveisla og sjálfvirkni</h2><button onclick="policy.close()">Loka</button></div><div id="policyBody"></div></dialog>
+<script type=module>
+import {settingsPanel,overview} from '/care-ui.js';
+window.overview=overview;
+window.policyFor=id=>{const b=boards.find(x=>x.id===id);settingsPanel(policyBody,b,async d=>{
+  await carePost(id,d);policy.close();await refresh();
+});policy.showModal()};
+window.carePost=async(id,d)=>{
+ const r=await fetch('/care/'+id,{method:'POST',headers:{'Content-Type':'application/json','X-Eos':'1'},body:JSON.stringify(d)});
+ if(!r.ok)throw Error('Ekki tókst að vista. Athugaðu stillingar og OSC.');
+};
+window.markFile=async i=>{
+ const v=rows[i];
+ const label=prompt('Merking útgáfu',v.label||'');if(label===null)return;
+ const note=prompt('Athugasemd',v.note||'');if(note===null)return;
+ await carePost(selected,{...v,action:'mark',label,note,link:!!v.linked&&v.linked===v.showId});
+ v.label=label;v.note=note;renderFiles();
+};
+window.pinFile=async i=>{
+ const v=rows[i];
+ await carePost(selected,{...v,action:'mark',pinned:!v.pinned,link:!!v.linked&&v.linked===v.showId});
+ v.pinned=!v.pinned;renderFiles();
+};
+refresh();
+</script>
+</html>

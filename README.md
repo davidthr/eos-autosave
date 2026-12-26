@@ -84,3 +84,21 @@ Skipunin býr til nýjan tengilykil og ógildir eldri lykil. Sláðu IP-tölu, S
 Frá Eos Autosave 0.4.0 styður /download/<id>?archive=all ZIP-streymi með öllum útgáfum eins borðs. Upprunaleg slóð er varðveitt undir möppu fyrir breytingartíma í nanósekúndum og stærð í bætum. ZIP krefst hvorki SMB-tengingar né tímabundins afrits á disknum.
 
 Þegar /run/<id> er kallað fær biðlarinn auðkenni afritunar. /boards sýnir stöðu síðustu handvirku beiðni í job. Við fullan árangur vísar job.file í nýjustu sýningarskrána á borðinu við þessa yfirferð. Ófullgerð afritun, villa eða tómt borð skilar engri skrá. Við endurræsingu glatast biðstaðan en varðveitt afrit haldast.
+
+## Eos-makró og afrit frá útgáfu 0.5.0
+
+Virkjaðu OSC fyrir borðið. Stilltu OSC TX á Eos á IP-tölu afritunarþjónsins og UDP-port móttakarans (sjálfgefið 8790). Leyfðu umferð frá borðinu í eldvegg. Skiptu 1 út fyrir OSC-heiti borðsins ef það er skilgreint, annars númer þess.
+
+* Til að ræsa afritun úr Eos skaltu nota `Send_String` með `/autosave/1=1` í makrói. Ef þú vilt vista breytingar á borðinu fyrst skaltu setja vistun og næga bið á undan boðinu. Þjónninn les eingöngu þegar vistaðar skrár. Boðið kallar ekki á annað makró.
+* Valfrjáls vistun fyrir tímasett afrit þarf sérstakt makró sem vistar á borðinu, bíður eftir vistun og sendir `/saved/1=1`. Veldu númer þess og rétt OSC RX port borðsins í stillingum. Þjónninn sendir `/eos/macro/fire` með númerinu og hættir við afritun ef svar vantar eftir tilgreindan tíma (45 sekúndur sjálfgefið). Svar staðfestir aðeins að boð barst. Prófaðu vistun og endurheimt utan sýningartíma. Númer 0 slekkur á virkni.
+* Aðeins skráð IP-tala borðsins má senda þessi tvö boð. Companion notar áfram `/backup/1`. Valkvætt svar á stillt IP og UDP-port Companion (9000 sjálfgefið) er `/autosave/status/1` með heiltölunni 0 í bið, 1 í vinnslu, 2 í lagi, 3 villa eða 4 viðvörun. Viðbótin `/last` gefur Unix-tíma síðustu heilu afritunar.
+
+Sjá [dæmi ETC um Send_String](https://community.etcconnect.com/control_consoles/eos-family-consoles/f/eos-family-show-control-support-midi-smpte-osc-rtc-etc/61449/is-there-any-way-to-automise-a-button-triggering-a-command-in-a-magic-sheet-with-a-macro).
+
+## Varðveisla og NAS
+
+SHA-256 er sannreynt staðbundið eftir leit og daglega. Vöktun á mínútu fresti les stöðu þjónsins án þess að tengjast borðinu. Sjálfgefin viðvörun kemur við minna en 10% laust pláss eða 48 klst. án nýrrar útgáfu, jafnvel þótt leit hafi tekist. Veldu 0 klst. til að slökkva á aldursviðvörun.
+
+Dagleg hreinsun er valfrjáls og eyðir staðbundnum skrám varanlega. Sjálfgefið eftir virkjun geymast allar útgáfur í 30 daga frá afritun og ein á hvern UTC-dag þar til þær verða 365 daga gamlar. Verndaðar útgáfur og síðasta afrit hverrar slóðar haldast. Merking ein og sér verndar ekki útgáfu.
+
+Fyrir aukaafrit skaltu tengja skrifanlega NAS-möppu við /mirror inni í gáminum, setja tóma skrá .eos-mirror á NAS-diskinn sjálfan og endurræsa þjónustuna. Virkjaðu svo aukaafrit á hverju borði og keyrðu sannprófun. Hreinsun sleppir NAS og stöðvast við greinda villu í sannprófun eða afritun á NAS. Geymdu einnig sjálfstæð afrit af /data með stillingum, merkingum og lyklum.

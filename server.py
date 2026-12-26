@@ -1,3 +1,4 @@
+import care, alerts, shutil
 import uuid
 import zipfile
 from flask import Response
@@ -33,6 +34,7 @@ def query(sql, args=()):
 
 def init():
     os.umask(0o077)
+    care.init(query)
     query("CREATE TABLE IF NOT EXISTS receiver (id INTEGER PRIMARY KEY, port INTEGER, sender TEXT)")
     query("INSERT OR IGNORE INTO receiver VALUES(1,8790,'')")
     query("""CREATE TABLE IF NOT EXISTS boards (
@@ -64,6 +66,11 @@ def headers(response):
 @app.get("/")
 def home():
     return send_file("index.html")
+
+
+@app.get("/care-ui.js")
+def care_script():
+    return send_file("care-ui.js")
 
 
 revision = os.getenv("EOS_REVISION","")
@@ -145,6 +152,100 @@ bridge = {}
 last_packet = 0
 
 
+receipts = {}
+
+
+
+def describe(row):
+    opts,report,created=care.options(query,row['id'])
+    disk=shutil.disk_usage(base if base.exists() else base.parent)
+    return dict(options=opts,report=report,checking=row['id'] in care.running,
+                disk=dict(free=disk.free,total=disk.total),
+                alerts=care.alerts(row,opts,report,created,disk))
+
+
+@app.route('/push',methods=['GET','POST'])
+def push():
+    if request.method=='GET': return jsonify(key=alerts.public(data))
+    try: alerts.register(query,request.get_json())
+    except (ValueError,KeyError,TypeError,AttributeError): abort(400)
+    return jsonify(ok=True)
+
+
+@app.post('/care/<int:bid>')
+def policy(bid):
+    rows=query("SELECT * FROM boards WHERE id=?",(bid,))
+    if not rows: abort(404)
+    d=request.get_json()
+    try:
+        if d.get('action')=='verify':
+            start_audit(bid)
+        elif d.get('action')=='mark':
+            with care.lock:
+                care.annotate(query,bid,d,inventory(bid))
+        elif d.get('action')=='settings':
+            if int(d.get('macro',0)) and (not rows[0]['osc'] or not care.local_ip(rows[0]['host'])): abort(400)
+            care.configure(query,bid,d)
+        else: abort(400)
+    except (TypeError,ValueError,KeyError,AttributeError):
+        abort(400)
+    return jsonify(describe(rows[0]))
+
+
+def start_audit(bid,prune=False):
+    with care.lock:
+        if bid in care.running: return False
+        care.running.add(bid)
+    def perform():
+        try:
+            care.audit(query,bid,base,inventory,prune)
+        except Exception:
+            logging.exception("Local audit failed for %s",bid)
+            report=care.options(query,bid)[1]
+            report.update(bad=1,verified=time.time(),maintenance=time.time())
+            query('UPDATE care SET report=? WHERE id=?',(json.dumps(report),bid))
+        finally:
+            with care.lock: care.running.discard(bid)
+    threading.Thread(target=perform,daemon=True).start()
+    return True
+
+
+def monitor():
+    previous={}
+    while True:
+        try:
+            for b in query("SELECT * FROM boards"):
+                bid=b['id']
+                status=describe(b)
+                opts=status['options']
+                if time.time()-status['report'].get('maintenance',0)>86400 and b['state']!='busy':
+                    start_audit(bid,True)
+                warnings=status['alerts']
+                if warnings and warnings!=previous.get(bid):
+                    threading.Thread(target=alerts.send,args=(query,data,dict(board=b['name'],alerts=warnings)),daemon=True).start()
+                previous[bid]=warnings
+                if b['state']!='busy':
+                    state='error' if warnings and b['state'] in ('error','partial') else 'stale' if warnings else b['state']
+                    care.feedback(b,opts,state)
+        except Exception: logging.exception("Archive monitor failed")
+        time.sleep(60)
+
+
+def save_first(board,opts):
+    from pythonosc.udp_client import SimpleUDPClient
+    if not board['osc'] or not care.local_ip(board['host']):
+        raise ValueError('OSC save disabled')
+    bid=board['id']
+    signal=threading.Event()
+    receipts[bid]=signal
+    try:
+        with SimpleUDPClient(board['host'],opts['eosPort']) as client:
+            client.send_message('/eos/macro/fire',opts['macro'])
+        if not signal.wait(opts['wait']):
+            raise TimeoutError('Missing /saved acknowledgement')
+    finally: receipts.pop(bid,None)
+
+
 def config():
     return query("SELECT port,sender FROM receiver WHERE id=1")[0]
 
@@ -170,7 +271,7 @@ def osc_config():
 def heartbeat():
     global bridge
     bridge = dict(json.loads(request.data),seen=time.time())
-    return jsonify(config())
+    return jsonify(**config(),boards={str(b["alias"] or b["id"]):b["host"] for b in query("SELECT * FROM boards WHERE osc=1")})
 
 
 @app.post("/packet")
@@ -179,12 +280,22 @@ def packet():
     import struct
     data = request.data
     address = data.split(b"\0",1)[0]
-    if re.fullmatch(rb"/backup/[a-zA-Z0-9_-]{1,40}",address):
+    if re.fullmatch(rb"/(?:backup|autosave|saved)/[a-zA-Z0-9_-]{1,40}",address):
         padded = address + bytes(4-len(address)%4)
-        if data in (padded+b",\0\0\0",padded+b",i\0\0"+struct.pack(">i",1),
+        if data in (padded,padded+b",\0\0\0",padded+b",i\0\0"+struct.pack(">i",1),
                     padded+b",f\0\0"+struct.pack(">f",1)):
+            _,op,alias=address.decode().split('/')
+            if op=='backup':
+                trigger(address.decode(),1)
+            else:
+                rows=query("SELECT id FROM boards WHERE osc=1 AND coalesce(alias,cast(id as text))=? AND host=?",
+                           (alias,request.headers.get('X-Osc-Source','')))
+                if not rows: abort(403)
+                bid=rows[0]['id']
+                if op=='saved':
+                    if bid in receipts: receipts[bid].set()
+                else: trigger('/backup/'+alias,1)
             last_packet = time.time()
-            trigger(address.decode(),1)
     return jsonify(True)
 
 
@@ -192,6 +303,7 @@ def packet():
 def boards():
     rows = query("SELECT id,name,host,user,osc,alias,slots,state,started,success FROM boards ORDER BY id")
     for row in rows:
+        row["care"] = describe(row)
         row["job"] = jobs.get(row["id"])
         row["slots"] = json.loads(row["slots"])
         row["next"] = next_run(row["slots"], max(time.time(), row["started"]+60)) if row["slots"] else None
@@ -278,12 +390,15 @@ def inventory(bid):
         if match and file.is_file() and file.resolve().is_relative_to(folder.resolve()):
             rows.append(dict(path=str(version.parent.relative_to(folder)),version=version.name,
                              modified=int(match[1])/1e9,size=int(match[2]),show=is_show(file)))
+    for entry in rows:
+        entry['saved']=(folder/entry['path']/entry['version']/'.sha256sum').stat().st_mtime
     return sorted(rows,key=lambda r:(int(r["version"].split("-")[0]),r["path"]),reverse=True)
 
 
 @app.get("/versions/<int:bid>")
 def versions(bid):
-    return jsonify(inventory(bid))
+    with care.lock:
+        return jsonify(care.enrich(query,bid,inventory(bid)))
 
 
 class ZipBuffer:
@@ -309,8 +424,9 @@ def zip_stream(bid, entries):
         for entry in entries:
             path = Path(entry["path"])
             version = entry["version"]
-            source = base / str(bid) / path / version / "files" / path.name
-            with source.open("rb") as reader, archive.open(f"{version}/{path.as_posix()}", "w", force_zip64=True) as writer:
+            source = base / str(entry.get("bid",bid)) / path / version / "files" / path.name
+            prefix="" if bid else f"board-{entry['bid']}/"
+            with source.open("rb") as reader, archive.open(f"{prefix}{version}/{path.as_posix()}", "w", force_zip64=True) as writer:
                 while chunk := reader.read(512 * 1024):
                     writer.write(chunk)
                     yield sink.take()
@@ -319,8 +435,31 @@ def zip_stream(bid, entries):
 
 @app.get("/download/<int:bid>")
 def download(bid):
+    with care.lock:
+        care.readers[bid]=care.readers.get(bid,0)+1
+    def done():
+        with care.lock: care.readers[bid]-=1
+    try:
+        res=serve_file(bid)
+        res.direct_passthrough=False
+        res.call_on_close(done)
+        return res
+    except Exception:
+        done()
+        raise
+
+
+def serve_file(bid):
     if request.args.get("archive") == "all":
-        entries = inventory(bid)
+        if bid:
+            entries = inventory(bid)
+        else:
+            sid=request.args.get('showId',type=int)
+            if not sid or sid<=0: abort(400)
+            entries=[]
+            for b in query('SELECT id FROM boards'):
+                idx=b['id']
+                entries.extend(dict(r,bid=idx) for r in care.enrich(query,idx,inventory(idx)) if r['showId']==sid)
         if not entries:
             abort(404)
         return Response(zip_stream(bid,entries), mimetype="application/zip", headers={
@@ -372,9 +511,12 @@ def worker(bid):
         if paused:
             time.sleep(2)
             continue
+        opts=care.options(query,bid)[0]
         errors = []
         cache = {}
         try:
+            care.feedback(board,opts,'busy')
+            if not manual and opts['macro']: save_first(board,opts)
             host = board["host"]
             smbclient.register_session(host,username=board["user"],password=board["password"],
                                        connection_timeout=15,connection_cache=cache)
@@ -383,7 +525,8 @@ def worker(bid):
             fs = SimpleNamespace(**{k:partial(getattr(smbclient,k),connection_cache=cache)
                                     for k in ("listdir","stat","open_file")})
             previous = scan(fs,rf"\\{host}\ShowArchive",base/str(bid),previous,errors=errors)
-            state = "partial" if errors else "ok"
+            report=care.audit(query,bid,base,inventory)
+            state = "partial" if errors or report['bad'] or not report['mirrorOK'] else "ok"
         except Exception:
             logging.exception("Scan failed for board %s",bid)
             state = "error"
@@ -394,6 +537,7 @@ def worker(bid):
             events[bid].clear()
             query("""UPDATE boards SET state=?,success=CASE WHEN ?='ok' THEN ? ELSE success END
                      WHERE id=?""",(state,state,time.time(),bid))
+        care.feedback(query("SELECT * FROM boards WHERE id=?",(bid,))[0],opts,state)
 
 
 def schedule():
@@ -411,4 +555,5 @@ def schedule():
 if __name__ == "__main__":
     init()
     threading.Thread(target=schedule,daemon=True).start()
+    threading.Thread(target=monitor,daemon=True).start()
     serve(app,host=os.getenv("EOS_LISTEN","0.0.0.0"),port=8787)

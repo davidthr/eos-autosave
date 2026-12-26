@@ -9,10 +9,10 @@ import time
 import sys
 
 
-def post(path, data):
+def post(path, data, source=""):
     conn = http.client.HTTPConnection("127.0.0.1",8787,timeout=2)
     try:
-        conn.request("POST",path,data,{"X-Eos":"1","Content-Type":"application/octet-stream"})
+        conn.request("POST",path,data,{"X-Eos":"1","X-Osc-Source":source,"Content-Type":"application/octet-stream"})
         res = conn.getresponse()
         if res.status != 200:
             raise OSError(res.status)
@@ -84,6 +84,11 @@ def main():
             while sockets and time.monotonic()<end:
                 for sock in select.select(sockets,[],[],max(0,end-time.monotonic()))[0]:
                     packet,(src,_) = sock.recvfrom(1024)
+                    if packet.startswith((b"/autosave/",b"/saved/")):
+                        alias=packet.split(b"\0",1)[0].split(b"/")[-1].decode("ascii",errors="ignore")
+                        if cfg.get("boards",{}).get(alias)==src:
+                            post("/packet",packet,src)
+                        continue
                     if sock is sockets[0]:
                         if src!="127.0.0.1":
                             continue

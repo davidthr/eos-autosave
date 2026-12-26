@@ -31,7 +31,7 @@ Restart=always
 RestartSec=4
 NoNewPrivileges=yes
 ProtectSystem=strict
-ReadWritePaths=/data /backups
+ReadWritePaths=/data /backups -/mirror
 PrivateTmp=yes
 [Install]
 WantedBy=multi-user.target
