@@ -1,0 +1,53 @@
+# Eos Autosave
+
+Þjónninn afritar vistaðar skrár úr ShowArchive á einu eða fleiri ETC Eos ljósaborðum. Hann geymir eldri útgáfur og tekur við OSC-boðum frá Companion. Hann gefur borðinu enga vistunarskipun.
+
+## Proxmox VE
+
+Keyrðu í Shell á Proxmox-vélinni sem root. Skriftan stofnar nýjan óforréttinda Debian 13 LXC-gám á amd64 með næsta lausa númeri, 2 CPU, 1 GiB minni og 32 GiB diski. Hún notar DHCP á vmbr0, local fyrir sniðmát og local-lvm fyrir disk. Athugaðu geymslur með `pvesm status` og tryggðu netsamband við GitHub, Debian, PyPI og ljósaborðin. Þessi uppsetning hefur ekki verið prófuð á raunverulegum Proxmox-þjóni.
+
+```bash
+curl -fSL https://raw.githubusercontent.com/davidthr/eos-autosave/main/proxmox.sh -o eos-install.sh
+less eos-install.sh
+bash eos-install.sh
+```
+
+Til að velja önnur gildi má skipta síðustu skipuninni út fyrir `CTID=215 STORAGE=local-zfs TEMPLATES=local BRIDGE=vmbr1 DISK_GB=64 bash eos-install.sh`. Ef uppsetning stöðvast eftir stofnun gáms er hann áfram til. Athugaðu `pct list` áður en þú reynir aftur.
+
+Vistaðu lykilorðið sem birtist við fyrstu uppsetningu. Opnaðu HTTPS-slóðina sem prentast út, berðu SHA-256 fingrafar sjálfundirritaða skilríkisins saman við úttakið og skráðu þig inn sem **admin**. Festu IP-tölu gámsins í DHCP. Leyfðu TCP 443 frá stjórnendum og UDP 8790 frá Companion. Ekki beina þessum portum út á internetið. Þjónninn þarf TCP 445 að borðunum. Veldu einkanet fyrir eth0.
+
+### Uppfærsla
+
+Taktu öryggisafrit af gámnum fyrst. Keyrðu í Proxmox Shell þegar afritun er ekki í gangi. Skiptu 215 út fyrir númerið þitt.
+
+```bash
+pct exec 215 -- eos-update
+```
+
+Skipunin sækir main með git pull --ff-only, setur upp háð, keyrir próf og endurræsir þjónusturnar. Kóði er í /opt/eos-autosave, gagnagrunnur í /data og skrár í /backups. Uppfærsla flytur engin gögn frá Mac. Stillingar og afrit eru utan Git. Uppfærslur eru handvirkar og keyra kóða úr repoinu sem root inni í gámnum. Skoðaðu breytingar fyrir uppfærslu.
+
+- Annáll með `pct exec 215 -- journalctl -u eos-server -u eos-relay -n 60`
+- Nýtt lykilorð með `pct exec 215 -- htpasswd -B /etc/nginx/eos.passwd admin`
+- Endurnýjaðu sjálfundirritað skilríki fyrir lok gildistíma (365 dagar) eða settu upp eigið í /etc/nginx/eos.crt og /etc/nginx/eos.key og endurhladdu nginx.
+
+## Docker á Mac
+
+Keyrðu `docker compose up -d --build` úr verkefnismöppunni. Fyrir uppfærslu keyrirðu `git pull --ff-only` og svo sömu Docker-skipun. Opnaðu http://127.0.0.1:8787 og skráðu hvert borð með IPv4-fangi og SMB-aðgangi að ShowArchive (SMB 2/3, TCP 445). Veldu lesaðgang ef hægt er.
+
+Veldu **Bæta við tíma** og merktu við vikudaga. Endurtaktu fyrir fleiri tíma. Allir tímar miðast við Ísland. Auð áætlun virkjar eingöngu OSC. Þjónninn þarf að vera í gangi á valinni mínútu. Tímum sem falla niður er sleppt. Viðmótið les stöðu úr staðbundnum gagnagrunni. Engar reglulegar stöðuathuganir fara á borðin.
+
+## Companion
+
+Á Mac með Colima tekur relay.py við UDP á en0 og localhost og sendir gild boð í gáminn á 127.0.0.1:8787. Eftir uppsetningu eða breytingu á relay.py skaltu keyra `python3 install-relay.py` einu sinni. Móttakarinn ræsist við innskráningu. Til að stöðva hann má nota `launchctl bootout gui/$(id -u)/is.eosautosave.relay`.
+
+Opnaðu **OSC og Companion**. Veldu UDP-port (1024–65535, sjálfgefið 8790) og vistaðu. Bíddu eftir að virkt port breytist. Ef portið er upptekið heldur fyrra portið áfram að virka. Aðeins tæki á sama undirneti og þjónninn og staðbundnar sendingar eru leyfð. OSC hefur enga auðkenningu. Skráðu IP-fang Companion í viðmótinu til að takmarka utanaðkomandi boð við þá vél.
+
+Veldu Generic OSC í Companion, sláðu inn vistfang þjónsins og virkt UDP-port úr viðmótinu. Sendu stök OSC-boð með slóð borðsins, t.d. /backup/1 og heiltölunni 1. 0 er hunsað. Slökkva má á OSC fyrir einstök borð eða velja eigið heiti. Boðum meðan afritun stendur yfir er sleppt. Eldveggur þjónsins þarf að leyfa móttökuna.
+
+Skipunin sækir þegar vistaðar skrár. Til að vista virka sýningu fyrst má senda sér boð beint frá Companion á Eos með /eos/macro/NUMER/fire og 1.0 þar sem NUMER er númer fyrirfram prófaðs vistunarmakróss á borðinu. Bíddu þar til vistun lýkur áður en þú sendir afritunarboð.
+
+## Geymsla
+
+Docker-útgáfan á Mac er fyrir staðbundna notkun án innskráningar. Í Proxmox sér nginx um innskráningu. Gagnagrunnurinn data/boards.db geymir SMB-lykilorð ódulkóðuð. Verndaðu möppuna og diskinn. Afrit fara í backups eftir auðkenni borðs. Engin sjálfvirk eyðing er virk. Skrár með sömu stærð og sama breytingartíma teljast óbreyttar. Tómar skrár eru ekki afritaðar. Sæktu útgáfur undir Skrár og útgáfur og prófaðu endurheimt í Eos. Í útgáfumöppu má sannreyna skrá með `shasum -a 256 -c .sha256sum`.
+
+Sjálfgefinn SMB-notandi er EOS. Lykilorð má vera autt. Við breytingar heldur auður reitur fyrra lykilorði nema merkt sé við „Fjarlægja vistað lykilorð“.
