@@ -7,6 +7,8 @@ services:
     security_opt: ["no-new-privileges:true"]
     ports:
       - "127.0.0.1:8787:8787"
+    environment:
+      EOS_REVISION: "${EOS_REVISION:-}"
     volumes:
-      - ./backups:/backups
-      - ./data:/data
+      - "${EOS_STORAGE:-.}/backups:/backups"
+      - "${EOS_STORAGE:-.}/data:/data"

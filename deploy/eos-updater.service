@@ -1,0 +1,11 @@
+[Unit]
+Description=Eos Autosave GitHub update agent
+After=network-online.target
+[Service]
+WorkingDirectory=/opt/eos-autosave
+ExecStart=/usr/bin/python3 -Bu /opt/eos-autosave/updater.py
+Restart=always
+RestartSec=5
+Environment=GIT_TERMINAL_PROMPT=0
+[Install]
+WantedBy=multi-user.target

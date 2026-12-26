@@ -59,3 +59,22 @@ msg=OscMessageBuilder(address='/backup/salur')
 msg.add_arg(1)
 client.post('/packet',headers=headers,data=msg.build().dgram)
 assert s.events[3].is_set()
+
+from unittest.mock import patch
+s.revision = 'a'*40
+target = 'b'*40
+with patch.object(s,'github',side_effect=[{'sha':target},{'status':'ahead'}]):
+    assert client.get('/version').json['state']=='ahead'
+assert client.post('/update',json={'sha':target}).status_code==403
+def agent(failed=False):
+    return client.post('/_deploy',json={'failed':failed},headers=headers).json
+assert not agent()['target']
+assert client.post('/update',json={'sha':'wrong'},headers=headers).status_code==409
+assert client.post('/update',json={'sha':target},headers=headers).status_code==202
+s.query("UPDATE boards SET state='busy'")
+assert not agent()['target']
+s.query("UPDATE boards SET state='ok'")
+assert agent()['target']==target
+assert not agent(True)['target']
+assert client.get('/version?status').json['failed']
+print("Update OK")

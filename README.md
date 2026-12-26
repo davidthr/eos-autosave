@@ -51,3 +51,10 @@ Skipunin sækir þegar vistaðar skrár. Til að vista virka sýningu fyrst má 
 Docker-útgáfan á Mac er fyrir staðbundna notkun án innskráningar. Í Proxmox sér nginx um innskráningu. Gagnagrunnurinn data/boards.db geymir SMB-lykilorð ódulkóðuð. Verndaðu möppuna og diskinn. Afrit fara í backups eftir auðkenni borðs. Engin sjálfvirk eyðing er virk. Skrár með sömu stærð og sama breytingartíma teljast óbreyttar. Tómar skrár eru ekki afritaðar. Sæktu útgáfur undir Skrár og útgáfur og prófaðu endurheimt í Eos. Í útgáfumöppu má sannreyna skrá með `shasum -a 256 -c .sha256sum`.
 
 Sjálfgefinn SMB-notandi er EOS. Lykilorð má vera autt. Við breytingar heldur auður reitur fyrra lykilorði nema merkt sé við „Fjarlægja vistað lykilorð“.
+
+## Uppfærsla í vefviðmótinu
+
+Efst sést útgáfunúmer og Git-auðkenni keyrandi kóða. Samanburður við main á GitHub fer fram við opnun og á 15 mínútna fresti meðan síðan er opin. „Leita að uppfærslu“ endurnýjar samanburðinn (15 sekúndna lágmarksbil). Smelltu á GitHub til að skoða breytinguna. Taktu öryggisafrit áður en þú staðfestir **Uppfæra**. Þjónninn bíður eftir yfirstandandi afritun, en áætluð boð og OSC geta fallið niður við uppfærslu. Uppfærslan krefst trausts á kóðanum á main. Hún keyrir með root-réttindum í LXC eða Docker-aðgangi notandans á Mac. Engin sjálfvirk bakfærsla.
+
+- Nýir Proxmox-gámar fá þjónustuna sjálfkrafa. Fyrir eldri gáma keyrirðu einu sinni `pct exec 215 -- eos-update` með réttu númeri. Annáll með `journalctl -u eos-updater` inni í gáminum.
+- Á Mac með docker-compose og réttu Docker context keyrirðu `EOS_REVISION=$(git rev-parse HEAD) docker-compose up -d --build` úr hreinu Git-eintaki og síðan `python3 install-updater.py`. Uppfærsluþjónninn keyrir við innskráningu, byggir úr sérstöku Git-eintaki í ~/Library/Application Support/Eos Autosave/release og notar sömu gagnamöppur. Hann breytir hvorki vinnueintakinu né Mac-móttakaranum. Við breytingar á hjálparforritum skaltu sækja main og keyra viðeigandi uppsetningarskrift aftur. Annáll í ~/Library/Application Support/Eos Autosave/update.log.

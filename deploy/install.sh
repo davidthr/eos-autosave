@@ -17,6 +17,7 @@ After=network-online.target
 User=eosbackup
 WorkingDirectory=/opt/eos-autosave
 Environment=EOS_LISTEN=127.0.0.1
+Environment=EOS_REVISION=$(git rev-parse HEAD)
 ExecStart=/opt/eos-venv/bin/python -Bu /opt/eos-autosave/$script.py
 Restart=always
 RestartSec=4
@@ -43,9 +44,11 @@ if [[ ! -f /etc/nginx/eos.crt ]]; then
 fi
 install -m 644 deploy/eos.conf /etc/nginx/conf.d/eos.conf
 nginx -t
+install -m 644 deploy/eos-updater.service /etc/systemd/system/eos-updater.service
 systemctl daemon-reload
 systemctl enable eos-server eos-relay nginx
 systemctl restart eos-server eos-relay nginx
+systemctl enable --now eos-updater
 curl --retry 8 --retry-connrefused -fsS http://127.0.0.1:8787/boards -o /dev/null
 echo "https://$ip/ (admin)"
 openssl x509 -in /etc/nginx/eos.crt -noout -fingerprint -sha256

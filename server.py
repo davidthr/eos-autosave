@@ -1,4 +1,5 @@
 import json
+import urllib.request
 from datetime import datetime, timezone, timedelta
 import ipaddress
 import logging
@@ -60,6 +61,80 @@ def headers(response):
 @app.get("/")
 def home():
     return send_file("index.html")
+
+
+revision = os.getenv("EOS_REVISION","")
+version = Path(__file__).with_name("VERSION").read_text().strip()
+deploy_lock = threading.Lock()
+agent_seen = 0
+pending = ""
+deploy_error = False
+checked = 0
+latest = ""
+comparison = "unknown"
+check_lock = threading.Lock()
+
+
+def github(path):
+    url = "https://api.github.com/repos/davidthr/eos-autosave/" + path
+    with urllib.request.urlopen(url,timeout=7) as res:
+        return json.load(res)
+
+
+def check_version(force=False):
+    global checked, latest, comparison
+    with check_lock:
+        if time.time()-checked < (15 if force else 900):
+            return
+        try:
+            head = github("commits/main")["sha"]
+            if not re.fullmatch("[0-9a-f]{40}",head):
+                raise ValueError
+            state = "unknown"
+            if revision == head:
+                state = "identical"
+            elif re.fullmatch("[0-9a-f]{40}",revision):
+                state = github(f"compare/{revision}...{head}")["status"]
+            latest,comparison = head,state
+        except (OSError,ValueError,KeyError,TypeError):
+            latest,comparison = "","offline"
+        checked = time.time()
+
+
+def updating():
+    return bool(pending and time.time()-agent_seen < 1200)
+
+
+@app.get("/version")
+def version_info():
+    if "status" not in request.args:
+        check_version("refresh" in request.args)
+    return jsonify(version=version,current=revision,latest=latest,state=comparison,
+                   enabled=time.time()-agent_seen<20,updating=updating(),target=pending,failed=deploy_error)
+
+
+@app.post("/update")
+def update():
+    global pending,deploy_error
+    check_version(True)
+    with deploy_lock:
+        if updating() or time.time()-agent_seen>=20 or comparison!="ahead" or request.get_json().get("sha")!=latest:
+            return "Athugaðu útgáfuna og tengingu uppfærsluþjónsins.",409
+        pending = latest
+        deploy_error = False
+    return "",202
+
+
+@app.post("/_deploy")
+def deploy():
+    global pending,agent_seen,deploy_error
+    with deploy_lock:
+        agent_seen = time.time()
+        if request.get_json().get("failed"):
+            pending = ""
+            deploy_error = True
+        busy = query("SELECT id FROM boards WHERE state='busy'")
+        return jsonify(target=pending if not busy else "",current=revision)
 
 
 bridge = {}
@@ -206,9 +281,15 @@ def worker(bid):
         if not manual and (board["started"] >= now or board["slots"] == "[]" or next_run(json.loads(board["slots"]), now) != now):
             events[bid].wait(5)
             continue
-        events[bid].clear()
-        if not query("UPDATE boards SET started=?,state='busy' WHERE id=? AND slots=? RETURNING id",
-                     (now,bid,board["slots"])):
+        with deploy_lock:
+            paused = updating()
+            if not paused:
+                events[bid].clear()
+                if not query("UPDATE boards SET started=?,state='busy' WHERE id=? AND slots=? RETURNING id",
+                             (now,bid,board["slots"])):
+                    continue
+        if paused:
+            time.sleep(2)
             continue
         errors = []
         cache = {}
